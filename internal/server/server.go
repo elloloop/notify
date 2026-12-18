@@ -14,6 +14,10 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	"go.opentelemetry.io/otel/metric"
+	metricnoop "go.opentelemetry.io/otel/metric/noop"
+	"go.opentelemetry.io/otel/trace"
+	tracenoop "go.opentelemetry.io/otel/trace/noop"
 	"golang.org/x/net/http2"
 	"golang.org/x/net/http2/h2c"
 
@@ -60,6 +64,12 @@ type Dependencies struct {
 	Clock func() time.Time
 	// Logger overrides the slog logger; nil → newJSONLogger at Config level.
 	Logger *slog.Logger
+	// TracerProvider supplies OpenTelemetry spans; nil defaults to a no-op provider.
+	TracerProvider trace.TracerProvider
+	// MeterProvider supplies OpenTelemetry metrics; nil defaults to a no-op provider.
+	MeterProvider metric.MeterProvider
+	// TelemetryShutdown flushes and closes active OpenTelemetry SDK providers during Shutdown.
+	TelemetryShutdown func(context.Context) error
 }
 
 // Server is a running notify daemon. It owns a *notify.Notifier, three
@@ -69,9 +79,12 @@ type Server struct {
 	cfg    Config
 	logger *slog.Logger
 
-	notifier *notify.Notifier
-	store    notify.Store
-	closer   StoreCloser
+	notifier          *notify.Notifier
+	store             notify.Store
+	closer            StoreCloser
+	tracerProvider    trace.TracerProvider
+	meterProvider     metric.MeterProvider
+	telemetryShutdown func(context.Context) error
 
 	registry *realtime.Registry[*notifyv1.StreamEvent]
 	retries  *realtime.RetryTracker
@@ -107,6 +120,12 @@ func NewWithDeps(cfg Config, deps Dependencies) (*Server, error) {
 	}
 	if deps.Logger == nil {
 		deps.Logger = newJSONLogger(cfg.SlogLevel())
+	}
+	if deps.TracerProvider == nil {
+		deps.TracerProvider = tracenoop.NewTracerProvider()
+	}
+	if deps.MeterProvider == nil {
+		deps.MeterProvider = metricnoop.NewMeterProvider()
 	}
 	logger := deps.Logger
 
@@ -155,15 +174,18 @@ func NewWithDeps(cfg Config, deps Dependencies) (*Server, error) {
 	notifier := notify.NewNotifier(store, providers, notify.WithClock(deps.Clock))
 
 	s := &Server{
-		cfg:      cfg,
-		logger:   logger,
-		notifier: notifier,
-		store:    store,
-		closer:   closer,
-		registry: registry,
-		retries:  retries,
-		auth:     auth,
-		health:   newHealthState(),
+		cfg:               cfg,
+		logger:            logger,
+		notifier:          notifier,
+		tracerProvider:    deps.TracerProvider,
+		meterProvider:     deps.MeterProvider,
+		telemetryShutdown: deps.TelemetryShutdown,
+		store:             store,
+		closer:            closer,
+		registry:          registry,
+		retries:           retries,
+		auth:              auth,
+		health:            newHealthState(),
 	}
 
 	clientHandler := newClientHandler(store, s.maybeStreamHandler(deps.Clock), func() int64 {
@@ -397,6 +419,11 @@ func (s *Server) Shutdown(ctx context.Context) error {
 	}
 	if s.closer != nil {
 		if err := s.closer.Close(); err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
+	if s.telemetryShutdown != nil {
+		if err := s.telemetryShutdown(ctx); err != nil && firstErr == nil {
 			firstErr = err
 		}
 	}

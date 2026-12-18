@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/elloloop/notify"
+	"github.com/elloloop/notify/internal/observability"
 )
 
 // Defaults for the standalone container. Picking them out as constants keeps
@@ -48,8 +49,10 @@ type Config struct {
 	InternalPort int // private gRPC surface (NotificationInternalService).
 	MetricsPort  int // /metrics + /healthz on a separate listener.
 
-	// Logging.
-	LogLevel string
+	// Logging and tracing.
+	LogLevel             string
+	TraceTrustedCallers  []string
+	TraceTrustAllCallers bool
 
 	// Lifecycle.
 	ShutdownTimeout time.Duration
@@ -324,6 +327,12 @@ func loadConfig(get func(string) string) (Config, error) {
 		if cfg.MobilePush.FCMCredentialsJSON == "" || cfg.MobilePush.FCMProjectID == "" {
 			setErr(errors.New("NOTIFY_FCM_CREDENTIALS_JSON and NOTIFY_FCM_PROJECT_ID are required when NOTIFY_MOBILEPUSH_PROVIDER=fcm"))
 		}
+	}
+
+	cfg.TraceTrustedCallers = splitList(get("NOTIFY_TRACE_TRUSTED_CALLERS"))
+	cfg.TraceTrustAllCallers = parseBoolDefault(get("NOTIFY_TRACE_TRUST_ALL_CALLERS"), false)
+	if _, err := observability.LoadConfigFrom(get); err != nil {
+		setErr(err)
 	}
 
 	if firstErr != nil {

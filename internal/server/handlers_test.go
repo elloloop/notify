@@ -123,7 +123,7 @@ func (s *fakeStore) ListDevices(_ context.Context, _, _ string) ([]*notify.Devic
 
 // fakeProvider records every Send for assertions.
 type fakeProvider struct {
-	kind   notify.ChannelKind
+	kind    notify.ChannelKind
 	sendErr error
 	sent    []notify.Message
 	mu      sync.Mutex
