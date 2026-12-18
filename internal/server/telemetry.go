@@ -18,6 +18,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 	tracenoop "go.opentelemetry.io/otel/trace/noop"
 
+	"github.com/elloloop/notify/gen/go/notify/v1/notifyv1connect"
 	"github.com/elloloop/notify/internal/observability"
 )
 
@@ -294,17 +295,27 @@ func emitRequestTelemetry(
 	logger.InfoContext(ctx, "request", reqArgs...)
 }
 
-type telemetryOutcomeInterceptor struct{}
-
-func newTelemetryOutcomeInterceptor() connect.Interceptor {
-	return telemetryOutcomeInterceptor{}
+type telemetryOutcomeInterceptor struct {
+	metrics *ServerMetrics
 }
 
-func (telemetryOutcomeInterceptor) WrapUnary(next connect.UnaryFunc) connect.UnaryFunc {
+func newTelemetryOutcomeInterceptor(metrics *ServerMetrics) connect.Interceptor {
+	return telemetryOutcomeInterceptor{metrics: metrics}
+}
+
+func (t telemetryOutcomeInterceptor) WrapUnary(next connect.UnaryFunc) connect.UnaryFunc {
 	return func(ctx context.Context, req connect.AnyRequest) (connect.AnyResponse, error) {
-		observability.SetProcedure(ctx, req.Spec().Procedure)
+		proc := req.Spec().Procedure
+		observability.SetProcedure(ctx, proc)
 		resp, err := next(ctx, req)
 		recordConnectOutcome(ctx, err)
+		if t.metrics != nil && proc == notifyv1connect.NotificationInternalServiceNotifyProcedure {
+			code := "ok"
+			if err != nil {
+				code = connect.CodeOf(err).String()
+			}
+			t.metrics.recordNotifyRequest(ctx, code)
+		}
 		return resp, err
 	}
 }
@@ -313,7 +324,7 @@ func (telemetryOutcomeInterceptor) WrapStreamingClient(next connect.StreamingCli
 	return next
 }
 
-func (telemetryOutcomeInterceptor) WrapStreamingHandler(next connect.StreamingHandlerFunc) connect.StreamingHandlerFunc {
+func (t telemetryOutcomeInterceptor) WrapStreamingHandler(next connect.StreamingHandlerFunc) connect.StreamingHandlerFunc {
 	return func(ctx context.Context, conn connect.StreamingHandlerConn) error {
 		observability.SetProcedure(ctx, conn.Spec().Procedure)
 		err := next(ctx, conn)
