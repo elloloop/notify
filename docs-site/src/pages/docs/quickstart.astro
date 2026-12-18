@@ -138,9 +138,11 @@ for await (const ev of client.streamEvents({ deviceType: "DEVICE_TYPE_BROWSER" }
   <h2>6. Inspect /metrics</h2>
   <Code code={`curl -s http://localhost:9090/metrics`} lang="bash" />
   <p>
-    The endpoint exposes a parseable Prometheus exposition; v0.1 ships
-    a placeholder so scrapers don't 404. Real metric series land in a
-    follow-up wave without changing the route.
+    The endpoint exposes live Prometheus series
+    (<code>notify_notify_requests_total</code>,
+    <code>notify_send_total</code>, and store/stream metrics). Set
+    <code>OTEL_EXPORTER_OTLP_ENDPOINT</code> to also push OpenTelemetry traces,
+    metrics, and logs over OTLP.
   </p>
 
   <h2>Next steps</h2>

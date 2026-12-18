@@ -116,6 +116,11 @@ check is bypassed. Never enable dev mode in production.
 | `NOTIFY_INTERNAL_PORT` | int | `8081` | Private gRPC listener (`NotificationInternalService`). |
 | `NOTIFY_METRICS_PORT` | int | `9090` | `/healthz` + `/metrics` listener. |
 | `NOTIFY_LOG_LEVEL` | enum | `info` | `debug` · `info` · `warn` · `error`. |
+| `NOTIFY_TRACE_TRUSTED_CALLERS` | csv | — | Verified service/caller IDs allowed to join inbound `traceparent` traces directly. |
+| `NOTIFY_TRACE_TRUST_ALL_CALLERS` | bool | `false` | Join every valid inbound `traceparent` directly without allowlist checks (private networks only). |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | url | — | Opt-in OTLP collector URL (`http://` or `https://`; unset disables OTLP export). |
+| `OTEL_TRACES_SAMPLER` | enum | `parentbased_always_on` | Trace sampler (`parentbased_always_on`, `parentbased_traceidratio`, `always_on`, `always_off`, `traceidratio`). |
+| `OTEL_TRACES_SAMPLER_ARG` | float | `1.0` | Ratio sampling argument in `[0, 1]`. |
 | `NOTIFY_SHUTDOWN_TIMEOUT` | duration | `30s` | Graceful-shutdown deadline. |
 | `NOTIFY_STORE_DRIVER` | enum | `memory` | `memory` · `postgres` · `entdb`. |
 | `NOTIFY_POSTGRES_DSN` | string | — | Required when driver=postgres. libpq-style URL. |
