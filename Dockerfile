@@ -10,7 +10,7 @@
 #     -e NOTIFY_STORE_DRIVER=memory \
 #     notify
 
-FROM --platform=$BUILDPLATFORM golang:1.26.3-alpine3.23 AS builder
+FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine3.24 AS builder
 
 ARG TARGETOS
 ARG TARGETARCH
