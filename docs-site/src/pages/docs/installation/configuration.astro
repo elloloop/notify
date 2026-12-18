@@ -30,6 +30,16 @@ import { Code } from "astro-expressive-code/components";
     <tr><td><code>NOTIFY_LOG_LEVEL</code></td><td>enum</td><td><code>info</code></td><td><code>debug</code> · <code>info</code> · <code>warn</code> · <code>error</code>.</td></tr>
     <tr><td><code>NOTIFY_SHUTDOWN_TIMEOUT</code></td><td>duration</td><td><code>30s</code></td><td>Graceful-shutdown deadline (Go duration syntax: <code>30s</code>, <code>2m</code>, etc.).</td></tr>
     <tr><td><code>NOTIFY_ALLOWED_ORIGINS</code></td><td>csv</td><td>—</td><td>Comma-separated CORS origins for the client listener.</td></tr>
+    <tr><td><code>NOTIFY_TRACE_TRUSTED_CALLERS</code></td><td>csv</td><td>—</td><td>Comma-separated verified caller IDs whose inbound <code>traceparent</code> is joined directly; untrusted callers get a linked new root trace.</td></tr>
+    <tr><td><code>NOTIFY_TRACE_TRUST_ALL_CALLERS</code></td><td>bool</td><td><code>false</code></td><td>Join inbound <code>traceparent</code> from all callers (use only when traffic arrives exclusively through a trusted ingress).</td></tr>
+    <tr><td><code>OTEL_SDK_DISABLED</code></td><td>bool</td><td><code>false</code></td><td>Set <code>true</code> to disable OTLP export even when OTLP environment variables are configured.</td></tr>
+    <tr><td><code>OTEL_EXPORTER_OTLP_ENDPOINT</code></td><td>url</td><td>—</td><td>Base OTLP collector URL (<code>http://</code> or <code>https://</code>). Export stays off unless an OTLP endpoint is set.</td></tr>
+    <tr><td><code>OTEL_EXPORTER_OTLP_TRACES_ENDPOINT</code></td><td>url</td><td>—</td><td>Signal-specific OTLP trace endpoint (<code>http://</code> or <code>https://</code>).</td></tr>
+    <tr><td><code>OTEL_EXPORTER_OTLP_METRICS_ENDPOINT</code></td><td>url</td><td>—</td><td>Signal-specific OTLP metrics endpoint (<code>http://</code> or <code>https://</code>).</td></tr>
+    <tr><td><code>OTEL_EXPORTER_OTLP_LOGS_ENDPOINT</code></td><td>url</td><td>—</td><td>Signal-specific OTLP logs endpoint (<code>http://</code> or <code>https://</code>).</td></tr>
+    <tr><td><code>OTEL_EXPORTER_OTLP_PROTOCOL</code></td><td>enum</td><td><code>http/protobuf</code></td><td>OTLP transport protocol (<code>http/protobuf</code> or <code>grpc</code>). Also configurable per signal via <code>OTEL_EXPORTER_OTLP_*_PROTOCOL</code>.</td></tr>
+    <tr><td><code>OTEL_TRACES_SAMPLER</code></td><td>enum</td><td><code>parentbased_always_on</code></td><td>Standard OpenTelemetry trace sampler (with optional <code>OTEL_TRACES_SAMPLER_ARG</code>).</td></tr>
+    <tr><td><code>OTEL_SERVICE_NAME</code></td><td>string</td><td><code>notify</code></td><td>Overrides the OpenTelemetry <code>service.name</code> resource attribute.</td></tr>
   </table>
 
   <h2>Store driver</h2>

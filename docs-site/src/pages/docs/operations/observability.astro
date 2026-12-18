@@ -6,10 +6,10 @@ import { Code } from "astro-expressive-code/components";
 <DocsLayout title="Observability">
   <h1>Observability</h1>
   <p>
-    notify exposes structured JSON logs to stderr, a <code>/healthz</code>
-    endpoint for liveness, and a <code>/metrics</code> endpoint for
-    Prometheus scrapers. The metrics endpoint always returns a parseable
-    body so a scraper hitting it never sees a 404.
+    notify exposes structured JSON logs to stdout, a <code>/healthz</code>
+    endpoint for liveness, a live <code>/metrics</code> endpoint for
+    Prometheus scrapers, and opt-in OpenTelemetry export (<code>OTEL_*</code>)
+    for traces, metrics, and logs.
   </p>
 
   <h2>When you'd care</h2>
@@ -21,31 +21,36 @@ import { Code } from "astro-expressive-code/components";
   <h2>Logging</h2>
   <p>
     Logs are emitted via Go's <code>log/slog</code> with a JSON handler
-    writing to stderr at the level set by <code>NOTIFY_LOG_LEVEL</code>
-    (default <code>info</code>). One event per line, no header, ingest
-    directly into Loki / Datadog / Splunk / CloudWatch.
+    writing to <strong>stdout</strong> at the level set by
+    <code>NOTIFY_LOG_LEVEL</code> (default <code>info</code>). When
+    OpenTelemetry log export is enabled via <code>OTEL_*</code>, records are
+    also exported over OTLP while keeping stdout active.
   </p>
 
   <h3>What gets logged</h3>
   <ul>
+    <li><code>request</code> — one line per finished request with <code>method</code>, <code>result_code</code>, <code>duration_ms</code>, <code>trace_id</code>, <code>request_id</code>, <code>calling_service</code>, and verified caller IDs.</li>
+    <li><code>refusal</code> — one line per refused request with a fixed <code>reason_code</code> (<code>unauthenticated</code>, <code>permission_denied</code>, <code>invalid_argument</code>, etc.).</li>
+    <li><code>request_error</code> / <code>rpc_panic</code> — one error line with <code>cause</code> when the fault is internal to the service.</li>
     <li><code>server_listen</code> — one line per listener (client / internal / metrics).</li>
     <li><code>notifyd_starting</code> — boot banner with version, commit, store driver, live-connections toggle, listener ports.</li>
     <li><code>stream_open</code> / <code>stream_close</code> — every <code>StreamEvents</code> session, including <code>connection_id</code>, <code>user_id</code>, <code>tenant_id</code>, <code>device_type</code>.</li>
     <li><code>event_queue_full</code> — one log per dropped event when a client buffer overflows.</li>
     <li><code>retry_failed</code> — per-attempt error from the at-least-once retry tracker (key, connection_id, attempt, error).</li>
-    <li>Per-RPC logging interceptor — one line per Connect call with the procedure name and duration.</li>
-    <li><code>server_shutdown_signal</code> / <code>server_shutdown_error</code> — graceful shutdown.</li>
+    <li><code>server_shutdown_signal</code> / <code>server_shutdown_error</code> — graceful shutdown and bounded OTel flush.</li>
   </ul>
 
   <h3>Sample log line</h3>
   <Code code={`{
   "time": "2026-05-27T05:14:32.108Z",
   "level": "INFO",
-  "msg": "stream_open",
-  "connection_id": "8b9f...",
-  "user_id": "user-alice",
-  "tenant_id": "acme",
-  "device_type": "browser"
+  "msg": "request",
+  "method": "/elloloop.notify.v1.NotificationInternalService/Notify",
+  "result_code": "ok",
+  "duration_ms": 2.4,
+  "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+  "request_id": "req-123",
+  "calling_service": "internal"
 }`} lang="json" />
 
   <h3>Setting the level</h3>
@@ -95,15 +100,11 @@ readinessProbe:
 
   <h2>Metrics</h2>
   <p>
-    <code>/metrics</code> on the metrics port returns
-    <code>text/plain; version=0.0.4</code> — the standard Prometheus
-    exposition. v0.1 ships a placeholder body so scrapers don't 404;
-    real metric series land in a follow-up wave without changing the
-    route.
+    <code>/metrics</code> on the metrics port serves live Prometheus exposition
+    (<code>text/plain; version=0.0.4</code>). When OTLP metrics export is
+    enabled via <code>OTEL_*</code>, the exact same metric names and
+    low-cardinality attributes are also pushed to your collector.
   </p>
-
-  <Code code={`curl -s http://localhost:9090/metrics
-# # notify metrics — placeholder`} lang="bash" />
 
   <h3>Prometheus scrape config</h3>
   <Code code={`# prometheus.yml
@@ -116,10 +117,10 @@ scrape_configs:
       - source_labels: [__address__]
         target_label: instance`} lang="yaml" />
 
-  <h3>Counter shapes the follow-up wave will ship</h3>
+  <h3>Exported metrics</h3>
   <p>
-    Once the registry is wired, expect these series. Labels are
-    intentionally cardinality-bounded — no per-tenant labels.
+    Labels are strictly bounded — never user IDs, tenant IDs, client IPs, or
+    free text from headers.
   </p>
   <table>
     <tr><th>Metric</th><th>Type</th><th>Labels</th></tr>
@@ -132,13 +133,26 @@ scrape_configs:
     <tr><td><code>notify_stream_events_total</code></td><td>Counter</td><td><code>kind</code></td></tr>
   </table>
 
-  <h2>Tracing (future)</h2>
+  <h2>Tracing &amp; OTLP Export</h2>
   <p>
-    notify does not emit OpenTelemetry spans today. The Connect
-    interceptors are the right place to add them; once the
-    follow-up lands, set <code>OTEL_*</code> env vars per the standard
-    Go OTel SDK auto-configuration and traces will surface in the
-    backend of your choice.
+    OpenTelemetry export is <strong>disabled by default</strong>. Setting
+    <code>OTEL_EXPORTER_OTLP_ENDPOINT</code> (or signal-specific
+    <code>OTEL_EXPORTER_OTLP_TRACES_ENDPOINT</code> /
+    <code>METRICS_ENDPOINT</code> / <code>LOGS_ENDPOINT</code>) with an
+    <code>http://</code> or <code>https://</code> URL enables OTLP push over
+    <code>http/protobuf</code> (default) or <code>grpc</code>. Sampling is
+    controlled by <code>OTEL_TRACES_SAMPLER</code> (default
+    <code>parentbased_always_on</code>) and <code>OTEL_TRACES_SAMPLER_ARG</code>.
+  </p>
+  <p>
+    Every request, database/store call, provider delivery, and outbound HTTP
+    call (Twilio / FCM) emits a span. Inbound <code>traceparent</code> headers
+    are joined only when the verified caller matches
+    <code>NOTIFY_TRACE_TRUSTED_CALLERS</code> (or
+    <code>NOTIFY_TRACE_TRUST_ALL_CALLERS=true</code>); all other callers start
+    a new root trace linked to their span context. Collector export errors never
+    block requests and are throttled to at most once per minute, with a bounded
+    flush on shutdown.
   </p>
 
   <h2>Recipe: structured-logs pipeline</h2>
