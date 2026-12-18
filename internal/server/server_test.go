@@ -317,8 +317,8 @@ type recorder struct {
 
 func newRecorder() *recorder { return &recorder{header: make(http.Header), code: http.StatusOK} }
 
-func (r *recorder) Header() http.Header  { return r.header }
-func (r *recorder) WriteHeader(c int)    { r.code = c }
+func (r *recorder) Header() http.Header { return r.header }
+func (r *recorder) WriteHeader(c int)   { r.code = c }
 func (r *recorder) Write(p []byte) (int, error) {
 	r.body = append(r.body, p...)
 	return len(p), nil
@@ -339,7 +339,7 @@ type httpServerWithURL struct {
 	ln  net.Listener
 }
 
-func (h *httpServerWithURL) Close()         { _ = h.srv.Close(); _ = h.ln.Close() }
+func (h *httpServerWithURL) Close()               { _ = h.srv.Close(); _ = h.ln.Close() }
 func (h *httpServerWithURL) Client() *http.Client { return http.DefaultClient }
 
 type errEval struct{ msg string }

@@ -112,9 +112,9 @@ func notifyRequestFromProto(in *notifyv1.NotifyRequest) notify.NotifyRequest {
 // AckNotification, AckDataChange, RegisterPushToken}. StreamEvents has its
 // own handler type because it owns the per-stream lifecycle (see stream.go).
 type clientHandler struct {
-	store    notify.Store
-	stream   *streamHandler // optional; nil when live connections are disabled
-	now      func() int64
+	store  notify.Store
+	stream *streamHandler // optional; nil when live connections are disabled
+	now    func() int64
 }
 
 func newClientHandler(store notify.Store, stream *streamHandler, now func() int64) *clientHandler {

@@ -36,11 +36,11 @@ func (h *healthState) ServeHTTP(w http.ResponseWriter, _ *http.Request) {
 	_ = json.NewEncoder(w).Encode(body)
 }
 
-// newJSONLogger returns a slog.Logger writing JSON lines to stderr at the
+// newJSONLogger returns a slog.Logger writing JSON lines to stdout at the
 // configured level. JSON is the production default — humans get jq, machines
-// get structured ingestion. A nil writer falls back to os.Stderr.
+// get structured ingestion.
 func newJSONLogger(level slog.Level) *slog.Logger {
-	handler := slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: level})
+	handler := slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: level})
 	return slog.New(handler)
 }
 

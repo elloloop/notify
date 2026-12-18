@@ -54,6 +54,35 @@ func TestLoadConfig_Defaults(t *testing.T) {
 	if cfg.ShutdownTimeout != DefaultShutdownTimeout {
 		t.Errorf("ShutdownTimeout = %v, want %v", cfg.ShutdownTimeout, DefaultShutdownTimeout)
 	}
+	if len(cfg.TraceTrustedCallers) != 0 {
+		t.Errorf("TraceTrustedCallers = %v, want empty", cfg.TraceTrustedCallers)
+	}
+	if cfg.TraceTrustAllCallers {
+		t.Errorf("TraceTrustAllCallers = true, want false")
+	}
+}
+
+func TestLoadConfig_OTelAndTraceTrust(t *testing.T) {
+	env := baseEnv()
+	env["NOTIFY_TRACE_TRUSTED_CALLERS"] = "identity-svc, admin"
+	env["NOTIFY_TRACE_TRUST_ALL_CALLERS"] = "true"
+	env["OTEL_EXPORTER_OTLP_ENDPOINT"] = "https://collector.example.com:4318"
+	cfg, err := loadConfig(mapGetter(env))
+	if err != nil {
+		t.Fatalf("loadConfig: %v", err)
+	}
+	if len(cfg.TraceTrustedCallers) != 2 || cfg.TraceTrustedCallers[0] != "identity-svc" || cfg.TraceTrustedCallers[1] != "admin" {
+		t.Fatalf("TraceTrustedCallers = %v", cfg.TraceTrustedCallers)
+	}
+	if !cfg.TraceTrustAllCallers {
+		t.Fatal("TraceTrustAllCallers = false, want true")
+	}
+
+	bad := baseEnv()
+	bad["OTEL_EXPORTER_OTLP_ENDPOINT"] = "collector.example.com:4318"
+	if _, err := loadConfig(mapGetter(bad)); err == nil || !strings.Contains(err.Error(), "OTEL_EXPORTER_OTLP_ENDPOINT") {
+		t.Fatalf("expected error naming OTEL_EXPORTER_OTLP_ENDPOINT, got %v", err)
+	}
 }
 
 func TestLoadConfig_PortValidation(t *testing.T) {

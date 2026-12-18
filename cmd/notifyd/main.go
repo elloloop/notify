@@ -22,6 +22,7 @@ import (
 
 	sdk "github.com/elloloop/tenant-shard-db/sdk/go/entdb/v2"
 
+	"github.com/elloloop/notify/internal/observability"
 	"github.com/elloloop/notify/internal/server"
 	"github.com/elloloop/notify/store/entdb"
 	"github.com/elloloop/notify/store/postgres"
@@ -34,6 +35,7 @@ var (
 )
 
 func main() {
+	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, nil)))
 	if err := run(); err != nil {
 		slog.Error("notifyd exited", "error", err.Error())
 		os.Exit(1)
@@ -84,10 +86,22 @@ func run() error {
 // The function returns a non-nil cleanup even on the error path so callers
 // can always defer it — keeps run() shorter and removes a class of leak bugs.
 func buildDependencies(cfg server.Config) (server.Dependencies, func(), error) {
-	deps := server.Dependencies{
-		Logger: slog.New(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: cfg.SlogLevel()})),
+	tel, err := observability.Setup(context.Background(), observability.SetupOptions{
+		Level:        cfg.SlogLevel(),
+		StdoutWriter: os.Stdout,
+	})
+	if err != nil {
+		return server.Dependencies{}, func() {}, fmt.Errorf("observability: %w", err)
 	}
-	cleanup := func() {}
+	deps := server.Dependencies{
+		Logger:            tel.Logger,
+		TracerProvider:    tel.TracerProvider,
+		MeterProvider:     tel.MeterProvider,
+		TelemetryShutdown: tel.Shutdown,
+	}
+	cleanup := func() {
+		_ = tel.Shutdown(context.Background())
+	}
 
 	switch cfg.Store.Driver {
 	case "memory":

@@ -266,4 +266,3 @@ func waitForCondition(timeout time.Duration, cond func() bool) error {
 	}
 	return errors.New("timed out waiting for condition")
 }
-
