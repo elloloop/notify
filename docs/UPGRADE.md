@@ -1,6 +1,6 @@
 # Upgrade Notes
 
-## v0.1.0
+## v0.2.0
 
 ### OpenTelemetry Observability (Opt-In)
 
