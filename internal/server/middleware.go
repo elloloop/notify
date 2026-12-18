@@ -11,6 +11,7 @@ import (
 	"connectrpc.com/connect"
 
 	notifyv1 "github.com/elloloop/notify/gen/go/notify/v1"
+	"github.com/elloloop/notify/internal/observability"
 )
 
 // loggingInterceptor logs every unary RPC call: procedure, user_id when
@@ -111,8 +112,11 @@ func (r recoveryInterceptor) WrapUnary(next connect.UnaryFunc) connect.UnaryFunc
 	return func(ctx context.Context, req connect.AnyRequest) (resp connect.AnyResponse, err error) {
 		defer func() {
 			if rec := recover(); rec != nil {
-				r.logger.Error("rpc_panic",
+				cause := fmt.Sprintf("panic: %T", rec)
+				observability.MarkFaultLogged(ctx, "internal", errors.New(cause))
+				r.logger.ErrorContext(ctx, "rpc_panic",
 					"procedure", req.Spec().Procedure,
+					"cause", cause,
 					"panic", fmt.Sprint(rec),
 					"stack", string(debug.Stack()),
 				)
@@ -134,8 +138,11 @@ func (r recoveryInterceptor) WrapStreamingHandler(next connect.StreamingHandlerF
 	return func(ctx context.Context, conn connect.StreamingHandlerConn) (err error) {
 		defer func() {
 			if rec := recover(); rec != nil {
-				r.logger.Error("rpc_panic",
+				cause := fmt.Sprintf("panic: %T", rec)
+				observability.MarkFaultLogged(ctx, "internal", errors.New(cause))
+				r.logger.ErrorContext(ctx, "rpc_panic",
 					"procedure", conn.Spec().Procedure,
+					"cause", cause,
 					"panic", fmt.Sprint(rec),
 					"stack", string(debug.Stack()),
 				)

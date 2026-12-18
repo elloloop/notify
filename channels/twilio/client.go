@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/elloloop/notify"
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 )
 
 // defaultBaseURL is Twilio's production REST API host. Tests override it via
@@ -65,7 +66,7 @@ func NewClient(cfg notify.TwilioConfig) (*Client, error) {
 		messagingServiceSID: strings.TrimSpace(cfg.MessagingServiceSID),
 		from:                strings.TrimSpace(cfg.From),
 		baseURL:             defaultBaseURL,
-		httpClient:          &http.Client{Timeout: 15 * time.Second},
+		httpClient:          &http.Client{Timeout: 15 * time.Second, Transport: otelhttp.NewTransport(http.DefaultTransport)},
 	}, nil
 }
 

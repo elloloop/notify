@@ -4,8 +4,12 @@ import (
 	"context"
 	"errors"
 
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
+
 	"github.com/elloloop/notify"
 	notifyv1 "github.com/elloloop/notify/gen/go/notify/v1"
+	"github.com/elloloop/notify/internal/observability"
 	"github.com/elloloop/notify/realtime"
 )
 
@@ -22,10 +26,15 @@ import (
 // configured" branch flags the row as Pending.
 type inAppProvider struct {
 	registry *realtime.Registry[*notifyv1.StreamEvent]
+	tp       trace.TracerProvider
 }
 
 func newInAppProvider(reg *realtime.Registry[*notifyv1.StreamEvent]) *inAppProvider {
 	return &inAppProvider{registry: reg}
+}
+
+func newTracedInAppProvider(reg *realtime.Registry[*notifyv1.StreamEvent], tp trace.TracerProvider) *inAppProvider {
+	return &inAppProvider{registry: reg, tp: tp}
 }
 
 // Kind reports ChannelInApp; the orchestrator looks the provider up by this.
@@ -54,7 +63,14 @@ func (p *inAppProvider) Name() string { return "in_app_realtime" }
 // an error so the orchestrator records StatusFailed — this should never happen
 // in practice (Server.New rejects it) but is defensive against future
 // refactors.
-func (p *inAppProvider) Send(_ context.Context, msg notify.Message) (notify.Receipt, error) {
+func (p *inAppProvider) Send(ctx context.Context, msg notify.Message) (notify.Receipt, error) {
+	if p.tp != nil {
+		var end func(error)
+		ctx, end = observability.StartClient(ctx, p.tp, "cache.realtime.Push",
+			attribute.String("cache.name", "realtime_connections"),
+		)
+		defer end(nil)
+	}
 	if p.registry == nil {
 		return notify.Receipt{Status: notify.StatusFailed}, errors.New("inapp: no registry configured")
 	}

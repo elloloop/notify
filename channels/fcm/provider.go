@@ -18,6 +18,7 @@ import (
 	"time"
 
 	notify "github.com/elloloop/notify"
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 	"golang.org/x/oauth2"
 	"golang.org/x/oauth2/google"
 )
@@ -94,7 +95,8 @@ func New(cfg notify.MobilePushConfig, opts ...Option) (*Provider, error) {
 		projectID: cfg.FCMProjectID,
 		baseURL:   defaultBaseURL,
 		httpClient: &http.Client{
-			Timeout: 30 * time.Second,
+			Timeout:   30 * time.Second,
+			Transport: otelhttp.NewTransport(http.DefaultTransport),
 		},
 	}
 
