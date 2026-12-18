@@ -5,11 +5,14 @@ import (
 	"crypto/subtle"
 	"errors"
 	"fmt"
+	"net/http"
 	"strings"
 	"time"
 
 	"connectrpc.com/connect"
 	"github.com/golang-jwt/jwt/v5"
+
+	"github.com/elloloop/notify/internal/observability"
 )
 
 // claimsKey is a context-key type unique to this package; using a named type
@@ -210,6 +213,7 @@ func NewClientAuthInterceptor(v AuthValidator) connect.UnaryInterceptorFunc {
 			if err != nil {
 				return nil, err
 			}
+			observability.SetVerifiedCaller(ctx, "", "user:"+claims.UserID, "tenant:"+claims.TenantID)
 			return next(withClaims(ctx, claims), req)
 		}
 	}
@@ -225,6 +229,7 @@ func authenticateStreamReq(ctx context.Context, v AuthValidator, header string) 
 	if err != nil {
 		return ctx, err
 	}
+	observability.SetVerifiedCaller(ctx, "", "user:"+claims.UserID, "tenant:"+claims.TenantID)
 	return withClaims(ctx, claims), nil
 }
 
@@ -247,7 +252,36 @@ func NewInternalAuthInterceptor(expected string, devMode bool) connect.UnaryInte
 			if subtle.ConstantTimeCompare([]byte(got), []byte(expected)) != 1 {
 				return nil, unauthenticated(errors.New("internal token mismatch"))
 			}
+			observability.SetVerifiedCaller(ctx, "internal", "service:internal")
 			return next(ctx, req)
 		}
+	}
+}
+
+func resolveClientCaller(v AuthValidator) func(r *http.Request) (string, []string, []string) {
+	return func(r *http.Request) (string, []string, []string) {
+		if v == nil {
+			return "", nil, nil
+		}
+		claims, err := v.Validate(r.Header.Get("Authorization"))
+		if err != nil {
+			return "", nil, nil
+		}
+		userID := "user:" + claims.UserID
+		tenantID := "tenant:" + claims.TenantID
+		return "", []string{userID, tenantID}, []string{claims.UserID, userID, claims.TenantID, tenantID}
+	}
+}
+
+func resolveInternalCaller(expected string) func(r *http.Request) (string, []string, []string) {
+	return func(r *http.Request) (string, []string, []string) {
+		if expected == "" {
+			return "", nil, nil
+		}
+		got := r.Header.Get("X-Notify-Internal-Token")
+		if got != "" && subtle.ConstantTimeCompare([]byte(got), []byte(expected)) == 1 {
+			return "internal", []string{"service:internal"}, []string{"internal", "service:internal"}
+		}
+		return "", nil, nil
 	}
 }

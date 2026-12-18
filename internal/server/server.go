@@ -82,6 +82,7 @@ type Server struct {
 	notifier          *notify.Notifier
 	store             notify.Store
 	closer            StoreCloser
+	clock             func() time.Time
 	tracerProvider    trace.TracerProvider
 	meterProvider     metric.MeterProvider
 	telemetryShutdown func(context.Context) error
@@ -141,6 +142,7 @@ func NewWithDeps(cfg Config, deps Dependencies) (*Server, error) {
 			closer = c
 		}
 	}
+	store = wrapTracedStore(store, cfg.Store.Driver, deps.TracerProvider)
 
 	auth := deps.AuthValidator
 	if auth == nil {
@@ -167,9 +169,10 @@ func NewWithDeps(cfg Config, deps Dependencies) (*Server, error) {
 		// already given one by the caller — tests sometimes register their
 		// own fake.
 		if _, ok := providers.Get(notify.ChannelInApp); !ok {
-			providers.Register(newInAppProvider(registry))
+			providers.Register(newTracedInAppProvider(registry, deps.TracerProvider))
 		}
 	}
+	providers = wrapTracedProviders(providers, deps.TracerProvider)
 
 	notifier := notify.NewNotifier(store, providers, notify.WithClock(deps.Clock))
 
@@ -177,6 +180,7 @@ func NewWithDeps(cfg Config, deps Dependencies) (*Server, error) {
 		cfg:               cfg,
 		logger:            logger,
 		notifier:          notifier,
+		clock:             deps.Clock,
 		tracerProvider:    deps.TracerProvider,
 		meterProvider:     deps.MeterProvider,
 		telemetryShutdown: deps.TelemetryShutdown,
@@ -229,7 +233,7 @@ func (s *Server) buildClientServer(handler *clientHandler, auth AuthValidator) *
 
 	interceptors := connect.WithInterceptors(
 		newRecoveryInterceptor(s.logger),
-		newLoggingInterceptor(s.logger, time.Now),
+		newTelemetryOutcomeInterceptor(),
 		NewClientAuthInterceptor(auth),
 	)
 	path, h := notifyv1connect.NewNotificationClientServiceHandler(shim, interceptors)
@@ -239,7 +243,7 @@ func (s *Server) buildClientServer(handler *clientHandler, auth AuthValidator) *
 
 	return &http.Server{
 		Addr:              ":" + strconv.Itoa(s.cfg.ClientPort),
-		Handler:           h2c.NewHandler(mux, &http2.Server{}),
+		Handler:           h2c.NewHandler(s.wrapHTTPTelemetry(mux, resolveClientCaller(auth)), &http2.Server{}),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 }
@@ -249,7 +253,7 @@ func (s *Server) buildClientServer(handler *clientHandler, auth AuthValidator) *
 func (s *Server) buildInternalServer(handler *internalHandler, _ AuthValidator) *http.Server {
 	interceptors := connect.WithInterceptors(
 		newRecoveryInterceptor(s.logger),
-		newLoggingInterceptor(s.logger, time.Now),
+		newTelemetryOutcomeInterceptor(),
 		NewInternalAuthInterceptor(s.cfg.Auth.InternalToken, s.cfg.Auth.DevMode),
 	)
 	path, h := notifyv1connect.NewNotificationInternalServiceHandler(handler, interceptors)
@@ -259,9 +263,20 @@ func (s *Server) buildInternalServer(handler *internalHandler, _ AuthValidator) 
 
 	return &http.Server{
 		Addr:              ":" + strconv.Itoa(s.cfg.InternalPort),
-		Handler:           h2c.NewHandler(mux, &http2.Server{}),
+		Handler:           h2c.NewHandler(s.wrapHTTPTelemetry(mux, resolveInternalCaller(s.cfg.Auth.InternalToken)), &http2.Server{}),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
+}
+
+func (s *Server) wrapHTTPTelemetry(next http.Handler, resolve func(r *http.Request) (string, []string, []string)) http.Handler {
+	return httpTelemetryMiddleware(RequestTelemetryConfig{
+		Logger:          s.logger,
+		TracerProvider:  s.tracerProvider,
+		TrustedCallers:  s.cfg.TraceTrustedCallers,
+		TrustAllCallers: s.cfg.TraceTrustAllCallers,
+		Clock:           s.clock,
+		ResolveCaller:   resolve,
+	})(next)
 }
 
 // Run starts every listener and blocks until ctx is canceled (or a SIGINT /

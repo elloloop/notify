@@ -84,13 +84,13 @@ func (h *streamHandler) serve(
 	h.registry.Register(conn)
 	defer h.registry.Unregister(conn.ID)
 
-	h.logger.Info("stream_open",
+	h.logger.InfoContext(ctx, "stream_open",
 		"connection_id", conn.ID,
 		"user_id", claims.UserID,
 		"tenant_id", claims.TenantID,
 		"device_type", deviceType,
 	)
-	defer h.logger.Info("stream_close",
+	defer h.logger.InfoContext(ctx, "stream_close",
 		"connection_id", conn.ID,
 		"user_id", claims.UserID,
 	)
