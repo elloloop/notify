@@ -23,6 +23,7 @@ type streamHandler struct {
 	bufferSize        int
 	logger            *slog.Logger
 	clock             func() time.Time
+	metrics           *ServerMetrics
 }
 
 // streamHandlerOptions exposes the few knobs tests need to override (clock,
@@ -32,6 +33,7 @@ type streamHandlerOptions struct {
 	bufferSize        int
 	logger            *slog.Logger
 	clock             func() time.Time
+	metrics           *ServerMetrics
 }
 
 func newStreamHandler(reg *realtime.Registry[*notifyv1.StreamEvent], retries *realtime.RetryTracker, opts streamHandlerOptions) *streamHandler {
@@ -54,6 +56,7 @@ func newStreamHandler(reg *realtime.Registry[*notifyv1.StreamEvent], retries *re
 		bufferSize:        opts.bufferSize,
 		logger:            opts.logger,
 		clock:             opts.clock,
+		metrics:           opts.metrics,
 	}
 }
 
@@ -82,6 +85,12 @@ func (h *streamHandler) serve(
 	deviceType := deviceTypeFromProto(req.Msg.GetDeviceType())
 	conn := realtime.NewConn[*notifyv1.StreamEvent](claims.UserID, claims.TenantID, deviceType, h.bufferSize)
 	h.registry.Register(conn)
+	dtLabel := string(deviceType)
+	if dtLabel == "" {
+		dtLabel = "unknown"
+	}
+	h.metrics.addLiveConnection(ctx, dtLabel, 1)
+	defer h.metrics.addLiveConnection(ctx, dtLabel, -1)
 	defer h.registry.Unregister(conn.ID)
 
 	h.logger.InfoContext(ctx, "stream_open",
@@ -100,6 +109,7 @@ func (h *streamHandler) serve(
 	if err := stream.Send(h.heartbeat(conn.ID)); err != nil {
 		return err
 	}
+	h.metrics.recordStreamEvent(ctx, "heartbeat")
 
 	// Heartbeat ticker. New on every call because each stream has its own
 	// emit cadence; the registry is shared, but the timer is not.
@@ -117,6 +127,7 @@ func (h *streamHandler) serve(
 			if err := stream.Send(h.heartbeat(conn.ID)); err != nil {
 				return err
 			}
+			h.metrics.recordStreamEvent(ctx, "heartbeat")
 		case ev, ok := <-conn.EventCh:
 			if !ok {
 				// EventCh is never closed in practice (see realtime/conn.go's
@@ -128,7 +139,21 @@ func (h *streamHandler) serve(
 			if err := stream.Send(ev); err != nil {
 				return err
 			}
+			h.metrics.recordStreamEvent(ctx, streamEventKind(ev))
 		}
+	}
+}
+
+func streamEventKind(ev *notifyv1.StreamEvent) string {
+	switch ev.GetEvent().(type) {
+	case *notifyv1.StreamEvent_Heartbeat:
+		return "heartbeat"
+	case *notifyv1.StreamEvent_Notification:
+		return "notification"
+	case *notifyv1.StreamEvent_DataChange:
+		return "data_change"
+	default:
+		return "unknown"
 	}
 }
 

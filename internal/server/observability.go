@@ -44,22 +44,14 @@ func newJSONLogger(level slog.Level) *slog.Logger {
 	return slog.New(handler)
 }
 
-// newMetricsMux returns a tiny mux that serves /healthz and a placeholder
-// /metrics endpoint. We do NOT depend on prometheus/client_golang yet: the
-// wave-2 ask is to expose the endpoint so deployment can scrape it without
-// having to wait for a follow-up; the actual metric definitions belong to a
-// later wave and slot in here without changing the mux shape.
 func newMetricsMux(health *healthState) *http.ServeMux {
+	return newMetricsMuxWithServerMetrics(health, nil)
+}
+
+func newMetricsMuxWithServerMetrics(health *healthState, metrics *ServerMetrics) *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.Handle("/healthz", health)
 	mux.Handle("/health", health) // alias for ops-tool muscle memory
-	mux.HandleFunc("/metrics", func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "text/plain; version=0.0.4")
-		w.WriteHeader(http.StatusOK)
-		// Placeholder until wave-3 wires the real Prometheus registry. A
-		// scraper hitting this surface gets a parseable empty exposition
-		// instead of a 404, which keeps the deployment plumbing honest.
-		_, _ = w.Write([]byte("# notify metrics — placeholder\n"))
-	})
+	mux.Handle("/metrics", metrics.handler())
 	return mux
 }

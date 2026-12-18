@@ -83,6 +83,7 @@ type Server struct {
 	store             notify.Store
 	closer            StoreCloser
 	clock             func() time.Time
+	metrics           *ServerMetrics
 	tracerProvider    trace.TracerProvider
 	meterProvider     metric.MeterProvider
 	telemetryShutdown func(context.Context) error
@@ -130,6 +131,11 @@ func NewWithDeps(cfg Config, deps Dependencies) (*Server, error) {
 	}
 	logger := deps.Logger
 
+	srvMetrics, err := newServerMetrics(deps.MeterProvider)
+	if err != nil {
+		return nil, fmt.Errorf("server: metrics: %w", err)
+	}
+
 	store := deps.Store
 	closer := deps.StoreCloser
 	if store == nil {
@@ -142,7 +148,7 @@ func NewWithDeps(cfg Config, deps Dependencies) (*Server, error) {
 			closer = c
 		}
 	}
-	store = wrapTracedStore(store, cfg.Store.Driver, deps.TracerProvider)
+	store = wrapTracedStore(store, cfg.Store.Driver, deps.TracerProvider, srvMetrics)
 
 	auth := deps.AuthValidator
 	if auth == nil {
@@ -172,7 +178,7 @@ func NewWithDeps(cfg Config, deps Dependencies) (*Server, error) {
 			providers.Register(newTracedInAppProvider(registry, deps.TracerProvider))
 		}
 	}
-	providers = wrapTracedProviders(providers, deps.TracerProvider)
+	providers = wrapTracedProviders(providers, deps.TracerProvider, srvMetrics)
 
 	notifier := notify.NewNotifier(store, providers, notify.WithClock(deps.Clock))
 
@@ -181,6 +187,7 @@ func NewWithDeps(cfg Config, deps Dependencies) (*Server, error) {
 		logger:            logger,
 		notifier:          notifier,
 		clock:             deps.Clock,
+		metrics:           srvMetrics,
 		tracerProvider:    deps.TracerProvider,
 		meterProvider:     deps.MeterProvider,
 		telemetryShutdown: deps.TelemetryShutdown,
@@ -202,7 +209,7 @@ func NewWithDeps(cfg Config, deps Dependencies) (*Server, error) {
 	s.internalSrv = s.buildInternalServer(internalHandler, auth)
 	s.metricsSrv = &http.Server{
 		Addr:              ":" + strconv.Itoa(cfg.MetricsPort),
-		Handler:           newMetricsMux(s.health),
+		Handler:           newMetricsMuxWithServerMetrics(s.health, srvMetrics),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 
@@ -220,6 +227,7 @@ func (s *Server) maybeStreamHandler(clock func() time.Time) *streamHandler {
 		bufferSize:        DefaultEventBufferPerConn,
 		logger:            s.logger,
 		clock:             clock,
+		metrics:           s.metrics,
 	})
 }
 
@@ -233,7 +241,7 @@ func (s *Server) buildClientServer(handler *clientHandler, auth AuthValidator) *
 
 	interceptors := connect.WithInterceptors(
 		newRecoveryInterceptor(s.logger),
-		newTelemetryOutcomeInterceptor(),
+		newTelemetryOutcomeInterceptor(s.metrics),
 		NewClientAuthInterceptor(auth),
 	)
 	path, h := notifyv1connect.NewNotificationClientServiceHandler(shim, interceptors)
@@ -253,7 +261,7 @@ func (s *Server) buildClientServer(handler *clientHandler, auth AuthValidator) *
 func (s *Server) buildInternalServer(handler *internalHandler, _ AuthValidator) *http.Server {
 	interceptors := connect.WithInterceptors(
 		newRecoveryInterceptor(s.logger),
-		newTelemetryOutcomeInterceptor(),
+		newTelemetryOutcomeInterceptor(s.metrics),
 		NewInternalAuthInterceptor(s.cfg.Auth.InternalToken, s.cfg.Auth.DevMode),
 	)
 	path, h := notifyv1connect.NewNotificationInternalServiceHandler(handler, interceptors)
